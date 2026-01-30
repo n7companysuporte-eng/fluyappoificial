@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Fluy • Controle Financeiro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+@keyframes float {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+  100% { transform: translateY(0); }
+}
+.logo-float {
+  animation: float 3s ease-in-out infinite;
+}
+</style>
+</head>
+
+<body class="bg-gradient-to-br from-green-600 to-yellow-400 min-h-screen flex justify-center">
+
+<div class="w-full max-w-md p-4 text-white">
+
+<!-- HEADER -->
+<div class="flex flex-col items-center mb-4">
+  <div class="logo-float bg-white rounded-full w-16 h-16 flex items-center justify-center shadow-xl mb-2">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
+      <path d="M3 14c4-6 10-6 18-2" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M3 18c4-4 10-4 18 0" stroke="#facc15" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <h1 class="text-2xl font-bold">Fluy</h1>
+  <p class="text-xs opacity-90">Seu dinheiro em movimento</p>
+</div>
+
+<!-- MÊS -->
+<div class="bg-white text-black rounded-2xl p-4 shadow mb-4">
+  <p class="text-sm font-semibold mb-1">Mês de análise</p>
+  <input id="monthSelect" type="month"
+    class="w-full border rounded-xl p-3"
+    onchange="updateUI()">
+</div>
+
+<!-- SALDO -->
+<div class="bg-white text-black rounded-2xl p-5 shadow mb-4">
+<p class="text-sm text-gray-500">Saldo do mês</p>
+<h2 id="balance" class="text-3xl font-bold text-green-600">R$ 0,00</h2>
+
+<div class="flex gap-3 mt-4">
+<button onclick="openModal('income')" class="flex-1 bg-green-600 py-4 rounded-xl text-lg text-white active:scale-95">
++ Receita
+</button>
+<button onclick="openModal('expense')" class="flex-1 bg-red-500 py-4 rounded-xl text-lg text-white active:scale-95">
+- Gasto
+</button>
+</div>
+
+<p id="message" class="mt-3 text-center font-medium"></p>
+</div>
+
+<!-- LIMITE -->
+<div class="bg-white text-black rounded-2xl p-4 shadow mb-4">
+<p class="font-semibold mb-2">Limite mensal</p>
+
+<input id="limitInput" type="number"
+placeholder="Defina o limite"
+class="w-full border rounded-xl p-3 mb-3">
+
+<button onclick="saveLimit()"
+class="w-full bg-green-600 text-white py-3 rounded-xl active:scale-95">
+Salvar limite
+</button>
+
+<div class="mt-4">
+<div class="flex justify-between text-sm mb-1">
+<span>Uso</span>
+<span id="limitPercent">0%</span>
+</div>
+
+<div class="w-full bg-gray-200 rounded-full h-4">
+<div id="limitBar" class="h-4 rounded-full bg-green-500"></div>
+</div>
+
+<p id="limitStatus" class="text-center font-semibold mt-2"></p>
+</div>
+</div>
+
+<!-- LANÇAMENTOS -->
+<div class="bg-white text-black rounded-2xl p-4 shadow mb-4">
+<p class="font-semibold mb-2">Lançamentos</p>
+<ul id="list" class="space-y-2 text-xs"></ul>
+</div>
+
+<!-- GRÁFICO -->
+<div class="bg-white text-black rounded-2xl p-4 shadow">
+<p class="font-semibold mb-2">Despesas por categoria</p>
+<canvas id="chart"></canvas>
+
+<!-- RESUMO POR CATEGORIA -->
+<ul id="categorySummary" class="mt-4 text-sm space-y-1"></ul>
+</div>
+
+</div>
+
+<!-- MODAL -->
+<div id="modal" class="fixed inset-0 bg-black/40 hidden items-end">
+<div class="bg-white w-full rounded-t-3xl p-5 text-black">
+
+<p id="modalTitle" class="font-bold mb-3"></p>
+
+<input id="valueInput" type="number" placeholder="Valor"
+class="w-full border rounded-xl p-3 mb-3">
+
+<div id="categoryButtons" class="grid grid-cols-2 gap-2 mb-4"></div>
+
+<button onclick="confirmAdd()"
+class="w-full bg-green-600 text-white py-3 rounded-xl active:scale-95">
+Confirmar
+</button>
+
+<button onclick="closeModal()" class="w-full mt-2 text-gray-500">
+Cancelar
+</button>
+
+</div>
+</div>
+
+<script>
+let items = JSON.parse(localStorage.getItem("fluy_items")) || [];
+let monthlyLimit = Number(localStorage.getItem("fluy_limit")) || 0;
+let currentType="", selectedCategory="";
+
+const incomeCategories=["Salário","Renda Extra","Freelas","Investimentos","Outros"];
+const expenseCategories=["Moradia","Alimentação","Transporte","Lazer","Saúde","Educação","Outros"];
+
+const colors=["#16a34a","#22c55e","#4ade80","#fde047","#facc15","#86efac","#65a30d"];
+
+const chart = new Chart(document.getElementById("chart"),{
+type:"pie",
+data:{
+labels:expenseCategories,
+datasets:[{data:Array(expenseCategories.length).fill(0),
+backgroundColor:colors}]
+},
+options:{
+plugins:{
+tooltip:{
+callbacks:{
+label:(ctx)=>`${ctx.label}: R$ ${ctx.raw.toFixed(2)}`
+}
+}
+}
+});
+
+monthSelect.value = new Date().toISOString().slice(0,7);
+limitInput.value = monthlyLimit || "";
+
+function saveData(){
+localStorage.setItem("fluy_items",JSON.stringify(items));
+localStorage.setItem("fluy_limit",monthlyLimit);
+}
+
+function updateUI(){
+const month = monthSelect.value;
+const filtered = items.filter(i=>i.month===month);
+
+const income = filtered.filter(i=>i.type==="income").reduce((a,b)=>a+b.value,0);
+const expense = filtered.filter(i=>i.type==="expense").reduce((a,b)=>a+b.value,0);
+
+balance.innerText=`R$ ${(income-expense).toFixed(2)}`;
+
+let summaryHTML="";
+expenseCategories.forEach((c,i)=>{
+const total = filtered.filter(it=>it.type==="expense"&&it.category===c)
+.reduce((a,b)=>a+b.value,0);
+chart.data.datasets[0].data[i]=total;
+
+if(total>0){
+summaryHTML+=`
+<li class="flex justify-between">
+<span style="color:${colors[i]}">● ${c}</span>
+<span class="font-semibold">R$ ${total.toFixed(2)}</span>
+</li>`;
+}
+});
+chart.update();
+categorySummary.innerHTML = summaryHTML || "<li class='text-gray-400'>Nenhuma despesa</li>";
+
+list.innerHTML = filtered.map(it=>`
+<li class="flex justify-between items-center bg-gray-100 p-2 rounded-lg">
+<span>${it.type==="income"?"➕":"➖"} ${it.category} • ${it.date} • R$ ${it.value}</span>
+<button onclick="removeItem('${it.id}')" class="text-red-500 font-bold">✕</button>
+</li>
+`).join("");
+
+updateLimit(expense);
+saveData();
+}
+
+function saveLimit(){
+monthlyLimit = Number(limitInput.value);
+updateUI();
+}
+
+function updateLimit(exp){
+if(!monthlyLimit)return;
+let p=Math.min((exp/monthlyLimit)*100,100);
+limitPercent.innerText=p.toFixed(0)+"%";
+limitBar.style.width=p+"%";
+limitBar.className="h-4 rounded-full "+(p<70?"bg-green-500":p<90?"bg-yellow-400":"bg-red-500");
+limitStatus.innerText=p<70?"🟢 Ok":p<90?"🟡 Atenção":"🔴 Estourando";
+}
+
+function openModal(t){
+currentType=t;
+selectedCategory="";
+modalTitle.innerText=t==="income"?"Adicionar Receita":"Adicionar Gasto";
+categoryButtons.innerHTML="";
+(t==="income"?incomeCategories:expenseCategories).forEach(c=>{
+let b=document.createElement("button");
+b.innerText=c;
+b.className="border rounded-xl py-2";
+b.onclick=()=>{selectedCategory=c;[...categoryButtons.children].forEach(x=>x.classList.remove("bg-green-200"));b.classList.add("bg-green-200");};
+categoryButtons.appendChild(b);
+});
+modal.classList.remove("hidden");
+}
+
+function closeModal(){modal.classList.add("hidden");}
+
+function confirmAdd(){
+let v=Number(valueInput.value);
+if(!v||!selectedCategory)return;
+const d=new Date();
+
+items.push({
+id:crypto.randomUUID(),
+value:v,
+category:selectedCategory,
+type:currentType,
+date:d.toLocaleDateString("pt-BR"),
+month:d.toISOString().slice(0,7)
+});
+
+valueInput.value="";
+closeModal();
+updateUI();
+}
+
+function removeItem(id){
+items = items.filter(i=>i.id!==id);
+updateUI();
+}
+
+updateUI();
+</script>
+
+</body>
+</html>
